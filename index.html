@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Munim Ji – बोलकर उधार खाता</title>
+<style>
+:root{--ink:#1d2b24;--paper:#fbf7ee;--line:#d9d2bf;--green:#1f6b4f;--red:#b3402a;--card:#fff}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Noto Sans Devanagari","Segoe UI",system-ui,sans-serif;background:var(--paper);color:var(--ink);line-height:1.5}
+main{max-width:560px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:30px;margin:0}
+.tag{margin:2px 0 18px;color:#5b6b62}
+.mic{display:block;width:100%;padding:22px;font-size:22px;font-weight:700;background:var(--green);color:#fff;border:0;border-radius:14px;cursor:pointer}
+.mic.on{background:var(--red)}
+.mic:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #e0a800;outline-offset:2px}
+.hint{font-size:14px;color:#5b6b62;margin:8px 2px}
+.say{min-height:24px;margin:10px 2px;font-style:italic}
+.typed{display:flex;gap:8px;margin:8px 0 16px}
+input,select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;width:100%;background:#fff}
+button{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--ink);background:#fff;cursor:pointer}
+button.p{background:var(--ink);color:#fff}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+label{font-size:13px;color:#5b6b62;display:block}
+.ans{font-size:20px;font-weight:600}
+h2{font-size:18px;margin:26px 0 8px}
+.p1{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.amt{font-weight:700}.owe{color:var(--red)}
+.small{font-size:13px;color:#5b6b62}
+.del{border:0;color:var(--red);padding:2px 6px;background:none}
+</style>
+</head>
+<body>
+<main>
+<h1>मुनीम जी</h1>
+<p class="tag">बोलिए, मुनीम जी लिखेंगे। Munim Ji – voice-first udhaar khata.</p>
+
+<button class="mic" id="mic">🎤 दबाकर बोलिए</button>
+<p class="hint">उदाहरण: "रमेश 2 किलो चीनी के 100 रुपये शुक्रवार को देगा" &nbsp;|&nbsp; "रमेश का कितना उधार बाकी है?" &nbsp;|&nbsp; "किस किस का उधार बाकी है?" &nbsp;|&nbsp; "रमेश ने 50 रुपये जमा किए"</p>
+<div class="say" id="say" aria-live="polite"></div>
+
+<div class="typed">
+  <input id="typed" placeholder="या यहाँ लिखिए (mic न चले तो)">
+  <button class="p" id="go">भेजें</button>
+</div>
+
+<div id="confirm"></div>
+<div id="answer"></div>
+
+<h2>किसका कितना बाकी है</h2>
+<div id="list"></div>
+
+<h2>पिछली एंट्री</h2>
+<div id="recent"></div>
+<p class="small">डेटा इसी फ़ोन/ब्राउज़र में सुरक्षित रहता है। बोलने के लिए Chrome इस्तेमाल करें।</p>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const load=()=>{try{return JSON.parse(localStorage.getItem('munim')||'[]')}catch(e){return[]}};
+let data=load();
+const save=()=>{try{localStorage.setItem('munim',JSON.stringify(data))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const key=n=>n.trim().toLowerCase();
+
+function say(t){
+  try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='hi-IN';speechSynthesis.speak(u)}catch(e){}
+}
+
+const DAYS={'रविवार':0,'इतवार':0,'ravivar':0,'itwar':0,'sunday':0,'सोमवार':1,'somvar':1,'monday':1,'मंगलवार':2,'mangalvar':2,'tuesday':2,'बुधवार':3,'budhvar':3,'wednesday':3,'गुरुवार':4,'वीरवार':4,'guruvar':4,'veervar':4,'thursday':4,'शुक्रवार':5,'shukravar':5,'friday':5,'शनिवार':6,'shanivar':6,'saturday':6};
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+
+function parse(raw){
+  const t=raw.replace(/[०-९]/g,c=>'०१२३४५६७८९'.indexOf(c)).toLowerCase().replace(/[,।?!.]/g,' ').replace(/\s+/g,' ').trim();
+  const w=t.split(' ');
+  if(/(सबका|सब का|सभी|किस किस|kis kis|sabka|sabhi)/.test(t))return{type:'all'};
+  if(/(कितना|kitna|बाकी|baki|baaki|बकाया)/.test(t)&&!/\d/.test(t))return{type:'query',name:w[0]};
+  let amt=null;
+  const m=t.match(/(\d+)\s*(रुपये|रुपए|रूपये|रुपया|रुपय|rupaye|rupay|rupees|rs|₹)/);
+  if(m)amt=+m[1];
+  else{const s=t.match(/(\d*)\s*(सौ|sau)\b/);if(s)amt=(+s[1]||1)*100;else{const n=t.match(/\d+/g);if(n)amt=+n[n.length-1]}}
+  const kind=/(जमा|वापस|लौटा|चुका|दे दिए|दे दिये|diye|paid|jama|wapas)/.test(t)?'pay':'credit';
+  let due='';const now=new Date();
+  for(const k in DAYS){if(t.includes(k)){const d=new Date();let add=(DAYS[k]-now.getDay()+7)%7;if(add===0)add=7;d.setDate(d.getDate()+add);due=iso(d);break}}
+  if(!due){const add=/(परसों|parso)/.test(t)?2:/(कल|kal)/.test(t)?1:0;if(add){const d=new Date();d.setDate(d.getDate()+add);due=iso(d)}}
+  return{type:'entry',name:w[0],amt,kind,due,note:w.slice(1).join(' ')};
+}
+
+function balance(n){return data.filter(e=>key(e.name)===key(n)).reduce((s,e)=>s+e.amt,0)}
+
+function handle(text){
+  $('say').textContent='आपने कहा: '+text;
+  const r=parse(text);
+  $('confirm').innerHTML='';$('answer').innerHTML='';
+  if(r.type==='all'){
+    const names=[...new Set(data.map(e=>key(e.name)))].map(n=>({n,b:balance(n)})).filter(x=>x.b>0);
+    const msg=names.length?names.map(x=>x.n+' '+x.b+' रुपये').join(', ')+' बाकी हैं':'किसी का उधार बाकी नहीं है';
+    show(msg);return;
+  }
+  if(r.type==='query'){
+    const names=[...new Set(data.map(e=>key(e.name)))].filter(n=>n.includes(key(r.name))||key(r.name).includes(n));
+    if(!names.length){show(r.name+' का कोई खाता नहीं मिला');return}
+    show(names.map(n=>n+' का '+balance(n)+' रुपये बाकी है').join('। '));return;
+  }
+  $('confirm').innerHTML=`<div class="box"><b>सही है? जाँचकर सेव करें</b>
+  <div class="row"><div><label>नाम</label><input id="fn" value="${esc(r.name)}"></div>
+  <div><label>रकम (₹)</label><input id="fa" type="number" value="${r.amt??''}"></div></div>
+  <div class="row"><div><label>सामान / नोट</label><input id="fi" value="${esc(r.note)}"></div>
+  <div><label>वापसी की तारीख</label><input id="fd" type="date" value="${r.due}"></div></div>
+  <div class="row"><div><label>प्रकार</label><select id="fk"><option value="credit" ${r.kind==='credit'?'selected':''}>उधार दिया</option><option value="pay" ${r.kind==='pay'?'selected':''}>पैसे मिले</option></select></div><div></div></div>
+  <button class="p" id="sv">सेव करें</button> <button id="cx">रद्द</button></div>`;
+  $('cx').onclick=()=>$('confirm').innerHTML='';
+  $('sv').onclick=()=>{
+    const name=$('fn').value.trim(),a=+$('fa').value;
+    if(!name||!a){alert('नाम और रकम ज़रूरी हैं');return}
+    const k=$('fk').value;
+    data.push({id:Date.now(),name,amt:k==='pay'?-a:a,note:$('fi').value,due:$('fd').value,ts:new Date().toISOString()});
+    save();$('confirm').innerHTML='';render();
+    show(k==='pay'?name+' से '+a+' रुपये मिले। अब '+balance(name)+' रुपये बाकी हैं':name+' का '+a+' रुपये लिख लिया। कुल '+balance(name)+' रुपये बाकी');
+  };
+}
+function show(msg){$('answer').innerHTML='<div class="box ans">'+esc(msg)+'</div>';say(msg)}
+
+function render(){
+  const names=[...new Set(data.map(e=>key(e.name)))];
+  const rows=names.map(n=>({n,b:balance(n),d:data.filter(e=>key(e.name)===n&&e.amt>0&&e.due).map(e=>e.due).sort()[0]||''})).filter(x=>x.b>0).sort((a,b)=>b.b-a.b);
+  $('list').innerHTML=rows.length?rows.map(x=>`<div class="p1"><span>${esc(x.n)}${x.d?`<br><span class="small">तारीख: ${x.d}</span>`:''}</span><span class="amt owe">₹${x.b}</span></div>`).join(''):'<p class="small">अभी कोई उधार बाकी नहीं। माइक दबाकर पहली एंट्री बोलिए।</p>';
+  $('recent').innerHTML=data.slice(-8).reverse().map(e=>`<div class="p1"><span>${esc(e.name)} <span class="small">${esc(e.note||'')}</span></span><span>${e.amt<0?'−':''}₹${Math.abs(e.amt)} <button class="del" data-id="${e.id}" aria-label="हटाएँ">✕</button></span></div>`).join('');
+  document.querySelectorAll('.del').forEach(b=>b.onclick=()=>{if(confirm('यह एंट्री हटाएँ?')){data=data.filter(e=>e.id!=b.dataset.id);save();render()}});
+}
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,on=false;
+if(!SR){$('mic').disabled=true;$('mic').textContent='इस ब्राउज़र में माइक नहीं – Chrome खोलिए';}
+else{
+  rec=new SR();rec.lang='hi-IN';rec.interimResults=false;rec.maxAlternatives=1;
+  rec.onresult=e=>handle(e.results[0][0].transcript);
+  rec.onerror=e=>{$('say').textContent='माइक में दिक्कत: '+e.error+' (अनुमति दें या नीचे लिखकर भेजें)'};
+  rec.onend=()=>{on=false;$('mic').classList.remove('on');$('mic').textContent='🎤 दबाकर बोलिए'};
+  $('mic').onclick=()=>{if(on){rec.stop();return}try{rec.start();on=true;$('mic').classList.add('on');$('mic').textContent='सुन रहा हूँ… बोलिए'}catch(e){}};
+}
+$('go').onclick=()=>{const v=$('typed').value.trim();if(v){handle(v);$('typed').value=''}};
+$('typed').addEventListener('keydown',e=>{if(e.key==='Enter')$('go').click()});
+render();
+</script>
+</body>
+</html>
